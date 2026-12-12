@@ -1,0 +1,452 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local localPlayer = Players.LocalPlayer
+
+if getgenv and getgenv()._OldJasonCleanup then
+    pcall(getgenv()._OldJasonCleanup)
+end
+
+local SLASHER_PHOTO = "rbxassetid://112399312696993"
+local JASON_PHOTO = "rbxassetid://91312909125316"
+local ANIM_REMAP = {
+    ["rbxassetid://99444830407272"] = "rbxassetid://129546372182752",
+}
+
+local CHAR_MESHES = {
+    { Enum.BodyPart.Torso, 27111894 },
+    { Enum.BodyPart.RightArm, 27111864 },
+    { Enum.BodyPart.RightLeg, 27111882 },
+    { Enum.BodyPart.LeftLeg, 27111857 },
+    { Enum.BodyPart.LeftArm, 27111419 },
+}
+
+local globalConns = {}
+local activeState = nil
+
+local function normalizeId(id)
+    if not id then return "" end
+    local num = tostring(id):match("%d+")
+    return num and ("rbxassetid://" .. num) or tostring(id)
+end
+
+local function replaceSlasherText(str)
+    if type(str) ~= "string" or not str:lower():find("slasher", 1, true) then
+        return str
+    end
+    return (str:gsub("SLASHER", "JASON"):gsub("Slasher", "Jason"):gsub("slasher", "jason"))
+end
+
+local function isLocalDefaultSlasher(model)
+    if not model or not model:IsA("Model") or model.Name ~= "Slasher" then
+        return false
+    end
+    local isMine = (model == localPlayer.Character) or (model:GetAttribute("Username") == localPlayer.Name)
+    if not isMine then
+        return false
+    end
+    local skin = model:GetAttribute("SkinName")
+    return skin == nil or skin == "" or skin == "Default" or skin == "Slasher"
+end
+
+local function makePart(parent, name, size, color, material, transparency)
+    local p = Instance.new("Part")
+    p.Name = name
+    p.Size = size
+    p.Color = color
+    p.Material = material or Enum.Material.Plastic
+    p.Transparency = transparency or 0
+    p.CanCollide = false
+    p.CanQuery = false
+    p.CanTouch = false
+    p.Massless = true
+    p.Anchored = false
+    p.Parent = parent
+    return p
+end
+
+local function makeMotor(parent, name, p0, p1, c0, c1)
+    local m = Instance.new("Motor6D")
+    m.Name = name
+    m.Part0 = p0
+    m.Part1 = p1
+    m.C0 = c0
+    m.C1 = c1 or CFrame.new()
+    m.Parent = parent
+    return m
+end
+
+local function buildJasonRig()
+    local rig = Instance.new("Model")
+    rig.Name = "OldJasonRig"
+
+    local hrp = makePart(rig, "HumanoidRootPart", Vector3.new(2, 2, 1), Color3.new(0.64, 0.64, 0.65), nil, 1)
+    hrp.Anchored = true
+    rig.PrimaryPart = hrp
+
+    local head = makePart(rig, "Head", Vector3.new(2, 1, 1), Color3.new(0.0667, 0.0667, 0.0667))
+    local torso = makePart(rig, "Torso", Vector3.new(2, 2, 1), Color3.new(0.7686, 0.1569, 0.1098))
+    local la = makePart(rig, "Left Arm", Vector3.new(1, 2, 1), Color3.new(0.1059, 0.1647, 0.2078))
+    local ra = makePart(rig, "Right Arm", Vector3.new(1, 2, 1), Color3.new(0.1059, 0.1647, 0.2078))
+    local ll = makePart(rig, "Left Leg", Vector3.new(1, 2, 1), Color3.new(0.9373, 0.7216, 0.2196))
+    local rl = makePart(rig, "Right Leg", Vector3.new(1, 2, 1), Color3.new(0.9373, 0.7216, 0.2196))
+
+    local headMesh = Instance.new("SpecialMesh")
+    headMesh.MeshType = Enum.MeshType.Head
+    headMesh.Scale = Vector3.new(1.25, 1.25, 1.25)
+    headMesh.Parent = head
+
+    local face = Instance.new("Decal")
+    face.Name = "face"
+    face.Face = Enum.NormalId.Front
+    face.Texture = "rbxasset://textures/face.png"
+    face.Parent = head
+
+    makeMotor(hrp, "RootJoint", hrp, torso,
+        CFrame.new(0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0),
+        CFrame.new(0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0))
+    makeMotor(torso, "Neck", torso, head,
+        CFrame.new(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0),
+        CFrame.new(0, -0.5, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0))
+    makeMotor(torso, "Right Shoulder", torso, ra,
+        CFrame.new(1, 0.5, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0),
+        CFrame.new(-0.5, 0.5, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0))
+    makeMotor(torso, "Left Shoulder", torso, la,
+        CFrame.new(-1, 0.5, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0),
+        CFrame.new(0.5, 0.5, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0))
+    makeMotor(torso, "Right Hip", torso, rl,
+        CFrame.new(1, -1, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0),
+        CFrame.new(0.5, 1, 0, 0, 0, 1, 0, 1, 0, -1, 0, 0))
+    makeMotor(torso, "Left Hip", torso, ll,
+        CFrame.new(-1, -1, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0),
+        CFrame.new(-0.5, 1, 0, 0, 0, -1, 0, 1, 0, 1, 0, 0))
+
+    local machete = makePart(rig, "Machete", Vector3.new(0.2, 3.92, 0.83), Color3.new(0.3882, 0.3725, 0.3843), Enum.Material.CorrodedMetal)
+    local mMesh = Instance.new("SpecialMesh")
+    mMesh.MeshType = Enum.MeshType.FileMesh
+    mMesh.MeshId = "rbxassetid://441575918"
+    mMesh.TextureId = "rbxassetid://441575955"
+    mMesh.Scale = Vector3.new(0.016, 0.016, 0.016)
+    mMesh.Parent = machete
+    makeMotor(hrp, "Machete", hrp, machete, CFrame.new(0, 0, 0, -1, 0, 0, 0, 0, -1, 0, -1, 0))
+
+    local chainsaw = makePart(rig, "Chainsaw", Vector3.new(0.89, 0.712, 3.56), Color3.new(0.7686, 0.1569, 0.1098))
+    local cMesh = Instance.new("SpecialMesh")
+    cMesh.MeshType = Enum.MeshType.FileMesh
+    cMesh.MeshId = "http://www.roblox.com/asset/?id=2766469"
+    cMesh.TextureId = "rbxasset://textures/SwordTexture.png"
+    cMesh.Scale = Vector3.new(0.89, 0.89, 1.157)
+    cMesh.Parent = chainsaw
+    makeMotor(hrp, "Chainsaw", hrp, chainsaw, CFrame.new())
+
+    local mask = makePart(rig, "Mask", Vector3.new(0.05, 0.05, 0.05), Color3.new(0.0667, 0.0667, 0.0667))
+    local maskMesh = Instance.new("SpecialMesh")
+    maskMesh.MeshType = Enum.MeshType.FileMesh
+    maskMesh.MeshId = "http://www.roblox.com/asset/?id=5158270"
+    maskMesh.TextureId = "http://www.roblox.com/asset/?id=5158267"
+    maskMesh.Scale = Vector3.new(0.13, 0.13, 0.10)
+    maskMesh.Parent = mask
+
+    local maskWeld = Instance.new("Weld")
+    maskWeld.Part0 = head
+    maskWeld.Part1 = mask
+    maskWeld.C0 = CFrame.new(0.0015, 0.0112, -0.6089, 1, 0, 0, 0, 0, 1, 0, -1, 0)
+    maskWeld.Parent = mask
+
+    local bc = Instance.new("BodyColors")
+    bc.HeadColor3 = Color3.new(0.0667, 0.0667, 0.0667)
+    bc.TorsoColor3 = Color3.new(0.7686, 0.1569, 0.1098)
+    bc.LeftArmColor3 = Color3.new(0.1059, 0.1647, 0.2078)
+    bc.RightArmColor3 = Color3.new(0.1059, 0.1647, 0.2078)
+    bc.LeftLegColor3 = Color3.new(0.9373, 0.7216, 0.2196)
+    bc.RightLegColor3 = Color3.new(0.9373, 0.7216, 0.2196)
+    bc.Parent = rig
+
+    local shirt = Instance.new("Shirt")
+    shirt.ShirtTemplate = "http://www.roblox.com/asset/?id=15033193591"
+    shirt.Parent = rig
+
+    local pants = Instance.new("Pants")
+    pants.PantsTemplate = "http://www.roblox.com/asset/?id=15033199161"
+    pants.Parent = rig
+
+    for _, entry in ipairs(CHAR_MESHES) do
+        local cm = Instance.new("CharacterMesh")
+        cm.BodyPart = entry[1]
+        cm.MeshId = entry[2]
+        cm.Parent = rig
+    end
+
+    local hum = Instance.new("Humanoid")
+    hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+    hum.EvaluateStateMachine = false
+    hum.PlatformStand = true
+    hum.AutoRotate = false
+    hum.WalkSpeed = 0
+    hum.JumpPower = 0
+    hum.Parent = rig
+
+    local animator = Instance.new("Animator")
+    animator.Parent = hum
+
+    return rig, animator, { head, torso, la, ra, ll, rl, machete, chainsaw, mask }
+end
+
+local function stopActiveMatch()
+    if not activeState then return end
+    local state = activeState
+    activeState = nil
+
+    for _, conn in ipairs(state.conns) do
+        pcall(function() conn:Disconnect() end)
+    end
+    for obj, conn in pairs(state.propConns) do
+        pcall(function() conn:Disconnect() end)
+        state.propConns[obj] = nil
+    end
+    for part in pairs(state.hiddenParts) do
+        if part and part.Parent then
+            pcall(function() part.LocalTransparencyModifier = 0 end)
+        end
+    end
+    for obj, origImg in pairs(state.origImages) do
+        if obj and obj.Parent then
+            pcall(function() obj.Image = origImg end)
+        end
+    end
+    for obj, origText in pairs(state.origTexts) do
+        if obj and obj.Parent then
+            pcall(function() obj.Text = origText end)
+        end
+    end
+    if state.rig and state.rig.Parent then
+        state.rig:Destroy()
+    end
+end
+
+local function startMatchSwap(realModel)
+    if activeState and activeState.model == realModel then return end
+    if not isLocalDefaultSlasher(realModel) then return end
+
+    stopActiveMatch()
+
+    local realHRP = realModel:WaitForChild("HumanoidRootPart", 5)
+    local realHum = realModel:WaitForChild("Humanoid", 5)
+    if not (realHRP and realHum) or not realModel.Parent then return end
+    local realAnim = realHum:WaitForChild("Animator", 5)
+    if not realAnim then return end
+
+    local rig, visualAnim, rigParts = buildJasonRig()
+    local visualHRP = rig.PrimaryPart
+    rig.Parent = Workspace.CurrentCamera
+
+    local state = {
+        model = realModel,
+        rig = rig,
+        conns = {},
+        propConns = {},
+        hiddenParts = {},
+        origImages = {},
+        origTexts = {},
+        tracks = {},
+        animCache = {},
+    }
+    activeState = state
+
+    local function hidePart(obj)
+        if not obj:IsA("BasePart") then return end
+        state.hiddenParts[obj] = true
+        obj.LocalTransparencyModifier = 1
+        if not state.propConns[obj] then
+            state.propConns[obj] = obj:GetPropertyChangedSignal("LocalTransparencyModifier"):Connect(function()
+                if obj.LocalTransparencyModifier ~= 1 then
+                    obj.LocalTransparencyModifier = 1
+                end
+            end)
+        end
+    end
+
+    for _, d in ipairs(realModel:GetDescendants()) do
+        if d:IsA("BasePart") then
+            hidePart(d)
+        elseif d:IsA("Decal") or d:IsA("Texture") then
+            d.Transparency = 1
+        end
+    end
+
+    table.insert(state.conns, realModel.DescendantAdded:Connect(function(d)
+        if d:IsA("BasePart") then
+            hidePart(d)
+        elseif d:IsA("Decal") or d:IsA("Texture") then
+            d.Transparency = 1
+        end
+    end))
+
+    local function bindGui(obj)
+        if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then
+            if normalizeId(obj.Image) == SLASHER_PHOTO then
+                state.origImages[obj] = obj.Image
+                obj.Image = JASON_PHOTO
+            end
+            if not state.propConns[obj] then
+                state.propConns[obj] = obj:GetPropertyChangedSignal("Image"):Connect(function()
+                    if normalizeId(obj.Image) == SLASHER_PHOTO then
+                        state.origImages[obj] = state.origImages[obj] or obj.Image
+                        obj.Image = JASON_PHOTO
+                    end
+                end)
+            end
+        elseif obj:IsA("TextLabel") or obj:IsA("TextButton") then
+            local replaced = replaceSlasherText(obj.Text)
+            if replaced ~= obj.Text then
+                state.origTexts[obj] = obj.Text
+                obj.Text = replaced
+            end
+            if not state.propConns[obj] then
+                state.propConns[obj] = obj:GetPropertyChangedSignal("Text"):Connect(function()
+                    local nextText = replaceSlasherText(obj.Text)
+                    if nextText ~= obj.Text then
+                        state.origTexts[obj] = state.origTexts[obj] or obj.Text
+                        obj.Text = nextText
+                    end
+                end)
+            end
+        end
+    end
+
+    local playerGui = localPlayer:FindFirstChildOfClass("PlayerGui")
+    if playerGui then
+        for _, d in ipairs(playerGui:GetDescendants()) do
+            bindGui(d)
+        end
+        table.insert(state.conns, playerGui.DescendantAdded:Connect(bindGui))
+        table.insert(state.conns, playerGui.DescendantRemoving:Connect(function(d)
+            local conn = state.propConns[d]
+            if conn then
+                pcall(function() conn:Disconnect() end)
+                state.propConns[d] = nil
+            end
+            state.origImages[d] = nil
+            state.origTexts[d] = nil
+        end))
+    end
+
+    local function syncTrack(realTrack)
+        if not realTrack or not realTrack.Animation then return end
+        local rawId = normalizeId(realTrack.Animation.AnimationId)
+        if rawId == "" then return end
+        local targetId = ANIM_REMAP[rawId] or rawId
+
+        local animObj = state.animCache[targetId]
+        if not animObj then
+            animObj = Instance.new("Animation")
+            animObj.AnimationId = targetId
+            state.animCache[targetId] = animObj
+        end
+
+        local ok, vTrack = pcall(function()
+            return visualAnim:LoadAnimation(animObj)
+        end)
+        if not ok or not vTrack then return end
+
+        vTrack.Priority = realTrack.Priority
+        vTrack.Looped = realTrack.Looped
+        vTrack:Play(0.05, realTrack.WeightTarget, realTrack.Speed)
+        pcall(function()
+            vTrack.TimePosition = realTrack.TimePosition
+        end)
+
+        state.tracks[realTrack] = vTrack
+
+        table.insert(state.conns, realTrack.Stopped:Connect(function()
+            local vt = state.tracks[realTrack]
+            if vt then
+                pcall(function() vt:Stop(0.08) end)
+                state.tracks[realTrack] = nil
+            end
+        end))
+    end
+
+    for _, t in ipairs(realAnim:GetPlayingAnimationTracks()) do
+        syncTrack(t)
+    end
+    table.insert(state.conns, realAnim.AnimationPlayed:Connect(syncTrack))
+
+    table.insert(state.conns, RunService.Stepped:Connect(function()
+        for i = 1, #rigParts do
+            local p = rigParts[i]
+            if p.CanCollide then
+                p.CanCollide = false
+            end
+        end
+    end))
+
+    table.insert(state.conns, RunService.RenderStepped:Connect(function()
+        if not realModel.Parent or not realHRP.Parent then
+            stopActiveMatch()
+            return
+        end
+
+        visualHRP.CFrame = realHRP.CFrame
+
+        for rTrack, vTrack in pairs(state.tracks) do
+            if rTrack.IsPlaying then
+                vTrack:AdjustSpeed(rTrack.Speed)
+            else
+                pcall(function() vTrack:Stop(0.05) end)
+                state.tracks[rTrack] = nil
+            end
+        end
+    end))
+
+    table.insert(state.conns, realModel.AncestryChanged:Connect(function(_, parent)
+        if not parent then
+            stopActiveMatch()
+        end
+    end))
+end
+
+local function watchKillers(killersFolder)
+    for _, child in ipairs(killersFolder:GetChildren()) do
+        if isLocalDefaultSlasher(child) then
+            task.spawn(startMatchSwap, child)
+        end
+    end
+    table.insert(globalConns, killersFolder.ChildAdded:Connect(function(child)
+        task.defer(function()
+            if isLocalDefaultSlasher(child) then
+                startMatchSwap(child)
+            end
+        end)
+    end))
+    table.insert(globalConns, killersFolder.ChildRemoved:Connect(function(child)
+        if activeState and activeState.model == child then
+            stopActiveMatch()
+        end
+    end))
+end
+
+local playersFolder = Workspace:FindFirstChild("Players")
+if playersFolder then
+    local killersFolder = playersFolder:FindFirstChild("Killers")
+    if killersFolder then
+        watchKillers(killersFolder)
+    else
+        table.insert(globalConns, playersFolder.ChildAdded:Connect(function(c)
+            if c.Name == "Killers" then
+                watchKillers(c)
+            end
+        end))
+    end
+end
+
+if getgenv then
+    getgenv()._OldJasonCleanup = function()
+        stopActiveMatch()
+        for _, c in ipairs(globalConns) do
+            pcall(function() c:Disconnect() end)
+        end
+        table.clear(globalConns)
+    end
+end
